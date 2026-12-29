@@ -2,7 +2,7 @@
 
 > **Language**: [简体中文](../../native-metal/TODO_TRACKER.md) | English
 
-- **Last Updated**: 2026-12-26
+- **Last Updated**: 2026-12-29
 - **Hardware Safety Limit**: Use only RAM `fastboot boot` and read-only TWRP `dd` on `sheng`; flashing or erasing UFS is strictly prohibited
 - **Hardware Baseline**: Xiaomi Pad 6S Pro (`sheng`, 8 / 12 GiB, SM8550-AB, Adreno 740 `chip_id=0x43050a01`, `3048×2032 @ 120 Hz`), macOS 27.3 `26C5035r`
 - **Key Boot Args**: `gpu-metal=1 fb-gpu=1 fb-bgra=1 gpu-dcvs=1 gpu-addon=1 gpu-owned-coherent=1 ci-mps=0` (default `gpu_backend = "native"`); see [NATIVE_METAL_BRINGUP_REPORT_2026-11-30.md](NATIVE_METAL_BRINGUP_REPORT_2026-11-30.md) for the 120 Hz benchmark suite
@@ -12,6 +12,20 @@
 ---
 
 ## 1. Current Overall Status
+
+### 2026-12-29 A740 ordering and sheng panel updates
+
+**In progress**. Both PRs are unmerged drafts. Host tests cover the revisions below. A release build and device retest of these revisions are pending.
+
+| Code and test evidence | Main baseline | PR head |
+| --- | --- | --- |
+| [UniXNU/NativeMetal#153](https://github.com/UniXNU/NativeMetal/pull/153) | `19d7e705ad716b3659908a7bc2eb7536de0b65e0` | `e162c42b09488876d561613ec1917f41334bc88a` |
+| [UniXNU/UniXNU-sheng#355](https://github.com/UniXNU/UniXNU-sheng/pull/355) | `f9d82c2b3be6e389939aa3fb9094ac328827cbf7` | `e18bbc7b6ed740e3e2dde65067ee8d80dbb55b47` |
+
+- **NativeMetal**. Writes to buffers declared through `useResource:` must remain visible across serial dispatches that switch argument tables. A740 framebuffer fetch in GMEM also needs ordering between overlapping primitives in one draw. Both new assertions failed on the control and passed with the fixes. C++ ASan/UBSan and the Objective-C++ filters `serial_declared`, `compute` and `dispatch` passed. The full suite failed on a 512-byte BC texture readback at offset one. The isolated test reproduced the failure on the baseline with only build fixes.
+- **DPU**. GopFramebuffer `9c23b508` and SM8550 `e595ea04` were pinned. Three layers remain the default. Use `dpu-layers=4` for the dedicated cursor. With DP idle, the host model recorded 960 register writes for 240 combined linear RGB desktop rotations and cursor moves versus 19920 with forced full programming. Register state matched frame by frame. Other cases covered three-slot video translation, NV12/P010 mixer crossings, remapping and dual-link latches. `[dpu9 motion]` counts submissions. Check `latched` deltas in `[dpu9 layers]` for panel confirmation.
+- **Earlier device comparison**. Xiaomi Pad 6S Pro, 12 GiB, Adreno 740, macOS 27.3 `26C5035r`, internal panel at 120 Hz. In three alternating comparisons on an earlier build, the control passed 8/10 checks each time and both ordering fixes together passed 10/10 each time. Updating a header and showing the pointer again on the same offline page still produced speckles in Chrome 159. Safari 27.3 did not reproduce them. Full boot arguments and frame latency percentiles were not recorded for this comparison. Neither an FPS gain nor the cause of the artifacts can be inferred.
+- **Next**. Isolate the BC readback failure, repeat both ordering tests on the listed revisions and compare dragging and wake with three and four layers. Use `dpu-layers=1` for the single-layer control. Revert the compute or draw ordering commit separately to isolate regressions.
 
 ### 2560×1440 HiDPI on a 4K60 external display
 
@@ -294,3 +308,16 @@
 - [ ] **PERF-12 (Residual pool trimming and Phase 6 long-soak acceptance)**
   - Progress status: In Progress (R2–R11 proc-limit memory pressure purge, WS IOSurface LRU tuning, and `<= 3.39 GiB` steady desktop memory landed, see [../reports/TestTodo.md](../reports/TestTodo.md) §2)
   - Scope: Trim remaining transient/staging pools under pressure and complete Phase 6 long-soak acceptance on `sheng` (10 min idle `wired ≤ +128 MiB`, 100 app launch/close cycles `≤ +256 MiB`, 2 h mixed soak, 100 injected GPU resets, sleep/wake cycles, WebGL/WebGPU, and H.264/HEVC/P010 playback).
+
+### 2026-12-27 Display-cancel returns, UBWC companion state, DP stop, and PM standby PRs
+
+- Progress status: Merged (all 5 code PRs and the `UniXNU` submodule bump PR are merged to `main`)
+- Verification: Build: passed (target syntax/kernel compiles); Unit tests: passed (ASan/UBSan + `-Werror`, GitHub checks, and WSL Docker CI); Hardware: not run from these PR branches
+- Merged commits and baseline:
+  - `UniXNU/Adreno740`: [UniXNU/Adreno740#48](https://github.com/UniXNU/Adreno740/pull/48) (merge SHA `9bf9160945029173f2c64a688f8caed8d74927c5`, supersedes `#46`), adding display-cancel `kIOReturnAborted` (`params_flags` bit 9 = `512`), shared wait budget across retirement retries, idle-return dead preemption recovery, clean strong/weak hook linkage, and `UBWP`/`UBWR`/`UBWI`/`UBWQ` (bit 12 = `4096`).
+  - `UniXNU/NativeMetal`: [UniXNU/NativeMetal#140](https://github.com/UniXNU/NativeMetal/pull/140) (merge SHA `6e484f522ef620d1fa93a58a32f3f27ea054b43e`), layering onto `#137`, preserving `NM_V2_ERR_NO_RESOURCES = -11` and adding `NM_V2_ERR_DISPLAY_CANCELLED = -12` (no pool purge, epoch bump, or quarantine), address-space generation checks, pending companion root tracking, and subview bounds checks.
+  - `UniXNU/GopFramebuffer`: [UniXNU/GopFramebuffer#32](https://github.com/UniXNU/GopFramebuffer/pull/32) (merge SHA `526b52c107b3ed530683c0ae14dde0e400f4d24b`), unifying the PM standby lock DAG (`workLoopGate -> gStandbyNotifyLock -> gBlankIntentLock -> lifecycleLock`), moving blocking wake calls off-gate, adding suspend/rebase latch deadlines, draining raw HW VBlank callbacks on stop, and adding GOP copy protection (excluding `#21` MMIO guard symbols).
+  - `UniXNU/UniXNU`: [UniXNU/UniXNU#457](https://github.com/UniXNU/UniXNU/pull/457) (merge SHA `e839161d2405ef2fcb4bea26ba72e6203aabc1bf`), bumping those three submodule pins.
+  - `UniXNU/UniXNU-sheng`: [UniXNU/UniXNU-sheng#335](https://github.com/UniXNU/UniXNU-sheng/pull/335) (merge SHA `04345d718d6b9607e90074b23a3c30df30043d96`), adding two-stage DP `CTL_1` stop with failed-stop slot pinning, hotplug event tokens, refcounted IFPC OOB (with live-GX check and late-ACK reconciliation), and the single-layer owned UBWC companion registry; [UniXNU/UniXNU-sheng#336](https://github.com/UniXNU/UniXNU-sheng/pull/336) (merge SHA `db0f873b6d90547d625a09c9f395d4856f3ac8b1`), adding packed 64-bit sleep/lid generation CAS, serialized backlight wake timers with 600 ms blind fallback, and abortable panel power (`SHENG_PANEL_ERR_ABORTED = -1000`).
+- Known boundaries: Two pre-existing ObjC test failures on `NativeMetal` `100be55` (`test_library_specialized_function_cache` and `test_bc1_to_bc7_textures_uploads_and_blits`) are untouched by this batch.
+- Next steps: Update `UniXNU-sheng` `configs/companion-pins.toml`, publish `v1.0.1` tag/release, and run hardware regression.
