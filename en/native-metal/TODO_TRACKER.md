@@ -27,12 +27,19 @@
 - **Earlier device comparison**. Xiaomi Pad 6S Pro, 12 GiB, Adreno 740, macOS 27.3 `26C5035r`, internal panel at 120 Hz. In three alternating comparisons on an earlier build, the control passed 8/10 checks each time and both ordering fixes together passed 10/10 each time. Updating a header and showing the pointer again on the same offline page still produced speckles in Chrome 159. Safari 27.3 did not reproduce them. Full boot arguments and frame latency percentiles were not recorded for this comparison. Neither an FPS gain nor the cause of the artifacts can be inferred.
 - **Next**. Isolate the BC readback failure, repeat both ordering tests on the listed revisions and compare dragging and wake with three and four layers. Use `dpu-layers=1` for the single-layer control. Revert the compute or draw ordering commit separately to isolate regressions.
 
+### Four-layer display integration on sheng
+
+- On `989cd27` with macOS 27.3 (26C5035r), forcing `dpu-layers=1` left the internal display on the boot screen. WindowServer logged 955 swap errors in eight seconds with zero DPU presents. The four-layer default restored the internal display.
+- The external link trained at 4K60 with [#316](https://github.com/UniXNU/UniXNU-sheng/pull/316), but the monitor stayed black. A single-plane `&BGA` surface reported 3,840 bytes per row at the surface level and 15,360 on plane 0. [#380](https://github.com/UniXNU/UniXNU-sheng/pull/380) uses the plane pitch for validation and scanout.
+- A combined device build with the pitch fix and diagnostics restored 1920×1080 at 2× on the P275MV PLUS. After an initial reconnect, the driver counted 1,163 frames in 19.38 seconds with zero additional rejections, underruns or UBWC errors. The owner confirmed normal motion and color.
+- [#321](https://github.com/UniXNU/UniXNU-sheng/pull/321) now reserves VIG2/3 for external scaling only when internal video has released both pipes. With and without #316, the host models passed 2,312 pipe checks and the DPU9 handoff tests. Retest 5120×2880 rendering with four internal layers on hardware.
+
 ### 2560×1440 HiDPI on a 4K60 external display
 
-- [UniXNU-sheng#321](https://github.com/UniXNU/UniXNU-sheng/pull/321) is pending merge. The device build combined its scaler (`cca54eb93923`) with [#316](https://github.com/UniXNU/UniXNU-sheng/pull/316) for two-lane HBR3. The five driver files matched the tested sources. An agent built and tested the image on the sheng and HDMI dock described below. The owner checked both halves of the screen.
+- [UniXNU-sheng#321](https://github.com/UniXNU/UniXNU-sheng/pull/321) is pending merge. The earlier single-layer build combined its scaler (`cca54eb93923`) with [#316](https://github.com/UniXNU/UniXNU-sheng/pull/316) for two-lane HBR3. The five driver files matched the tested sources. An agent built and tested the image on the sheng and HDMI dock described below. The owner checked both halves of the screen.
 - Publishing scaler limits only at hotplug left WindowServer at six modes. Publishing them in `startHardware` before the first connection exposed 28 modes. No display override or virtual display was needed.
 - The 2560×1440 desktop at 2× used a 5120×2880 linear source. VIG2/3 scaled it to 3840×2160 at 60 Hz SDR. USB 3 remained active. Over 30 seconds, `kern.unixnu_dp_status` showed 374 scaled submissions, zero underruns, zero UBWC errors and zero scaler rejections. Text was clear with no visible seam. Returning to 1920×1080 at 2× restored direct DMA scanout. After installation, reboot and dock reconnect, the 2560×1440 HiDPI mode was active again.
-- Host checks on main with #321 passed 330 DP core checks in each of C11 and C++17, 797 pipe checks and the DPU9 backend suite. Adding #316 raised the core count to 359 per language. Scaled UBWC was simulated. Hardware coverage is limited to single-layer 4K60 SDR on this display. Other sinks, sustained load, sleep/wake and external HDR remain open.
+- Host checks on the original single-layer build passed 330 DP core checks in each of C11 and C++17, 797 pipe checks and the DPU9 backend suite. Adding #316 raised the core count to 359 per language. Scaled UBWC was simulated. Hardware coverage is limited to single-layer 4K60 SDR on this display. Other sinks, sustained load, sleep/wake and external HDR remain open.
 
 ### Two-lane HBR3 for 4K60 SDR on sheng
 
